@@ -22,6 +22,7 @@ jobs:
           set -euo pipefail
           curl -fsS --retry 3 --max-time 30 https://www.googleapis.com/oauth2/v3/certs -o /tmp/google.json
           curl -fsS --retry 3 --max-time 30 https://api.line.me/oauth2/v2.1/certs -o /tmp/line.json
+          curl -fsS --retry 3 --max-time 30 https://kauth.kakao.com/.well-known/jwks.json -o /tmp/kakao.json
           python3 - <<'PY'
           import datetime, json
 
@@ -40,7 +41,15 @@ jobs:
           if not line_keys:
               raise SystemExit('no usable keys in line certs')
 
-          for name, keys in (('jwks.json', google_keys), ('line_jwks.json', line_keys)):
+          kakao = json.load(open('/tmp/kakao.json'))
+          kakao_keys = [k for k in kakao.get('keys', [])
+                        if k.get('kty') == 'RSA' and k.get('kid') and k.get('n') and k.get('e')]
+          if not kakao_keys:
+              raise SystemExit('no usable keys in kakao certs')
+
+          for name, keys in (('jwks.json', google_keys),
+                             ('line_jwks.json', line_keys),
+                             ('kakao_jwks.json', kakao_keys)):
               with open(name, 'w') as fp:
                   json.dump({'generated_at': now, 'keys': keys}, fp, indent=2)
                   fp.write('\n')
@@ -51,9 +60,10 @@ jobs:
           set -euo pipefail
           test -s jwks.json
           test -s line_jwks.json
+          test -s kakao_jwks.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add jwks.json line_jwks.json
+          git add jwks.json line_jwks.json kakao_jwks.json
           if git diff --cached --quiet; then
             echo "no change"
             exit 0
